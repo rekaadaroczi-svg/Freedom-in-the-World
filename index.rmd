@@ -1,0 +1,82 @@
+---
+title: "Freedom in the World - final assignment"
+author: "Daróczi Réka"
+output: html_document
+---
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE, message = FALSE, warning = FALSE)
+```
+
+A Freedom in the World adattáblában az országok polgárainak szabadságjogait (CL -  civil liberties) és politikai jogait (PR - political rights) követem nyomon az évek során; itt az összegüket (freedom_sum = CL + PR, ahol a nagyobb érték kevesebb szabadságot jelent) vetem össze az évvel, a régióval és az LDC-státusszal. Az elemzés célja elsősorban a regionális, státusz, valamint időbeli mintázatok feltárása, nem szigorú ok-okozati összefüggés bizonyítása. Forrás: TidyTuesday (2022-02-22), Freedom in the World / Freedom House adatok.
+
+## adatok beolvasása
+
+```{r}
+library(tidyverse)
+library(broom)
+```
+
+```{r}
+# csv beolvasasa a tidytuesday repobol
+df <- read_csv("https://raw.githubusercontent.com/rfordatascience/tidytuesday/main/data/2022/2022-02-22/freedom.csv")
+
+# osszeg es faktorok a modellhez
+dat <- df %>%
+  mutate(
+    status_f = factor(Status, levels = c("F", "PF", "NF")),
+    region_f = factor(Region_Name),
+    ldc_f = factor(is_ldc, levels = c(0, 1), labels = c("nem LDC", "LDC")),
+    freedom_sum = CL + PR
+  ) %>%
+  filter(!is.na(freedom_sum), !is.na(region_f), !is.na(ldc_f))
+
+nrow(dat)
+summary(dat$freedom_sum)
+```
+## feltáró elemzés
+
+```{r}
+# éves aranyok statusz szerint
+dat %>%
+  count(year, status_f) %>%
+  ggplot(aes(x = year, y = n, fill = status_f)) +
+  geom_col(position = "fill") +
+  labs(x = "Év", y = "Arány", fill = "Státusz")
+
+# pontszam regio szerint (kisebb = szabadabb)
+ggplot(dat, aes(x = reorder(region_f, freedom_sum, median), y = freedom_sum)) +
+  geom_boxplot(outlier.alpha = 0.25) +
+  coord_flip() +
+  labs(x = "", y = "CL + PR")
+
+# CL es PR kapcsolata
+ggplot(dat, aes(x = PR, y = CL)) +
+  geom_jitter(alpha = 0.2, width = 0.2, height = 0.2) +
+  geom_smooth(method = "lm", se = FALSE) +
+  labs(x = "PR", y = "CL")
+```
+1995–2020 között az arányok 2000 után alig változnak (legfeljebb a végén nő kicsit az NF, vagyis Not Free státusz), a régiók között viszont látványosak a különbségek.
+
+## modell és hipotézisek
+H0: Az év, a régió és az LDC-státusz nem mutat összefüggést a freedom_sum értékével. 
+H1: Legalább az egyik magyarázó változó összefüggésben áll a freedom_sum értékével.
+
+```{r}
+# egyszeru linearis modell
+m1 <- lm(freedom_sum ~ year + region_f + ldc_f, data = dat)
+
+summary(m1)
+tidy(m1, conf.int = TRUE)
+```
+A magasabb freedom_sum kevesebb szabadságot jelent. A modellben főleg a régiók és az LDC-státusz eltérései látványosabbak, míg az év becslése (-0.0119) és a konfidenciaintervalluma elég kicsi; a tidy() táblázatot a konfidenciaintervallumok miatt tettem be.
+
+## diagnosztika
+
+```{r}
+# alap diagnosztikai abrak
+par(mfrow = c(2, 2))
+plot(m1)
+par(mfrow = c(1, 1))
+```
+
+Mivel a `freedom_sum` egy 2–14 közötti diszkrét összeg (és az országok több évben is szerepelnek), a reziduumok csoportokba rendeződve látszanak, a Q-Q ábrán pedig eltérés van a széleken. A p-értékeket és a becsült együtthatókat ezért óvatosan érdemes kezelni.
